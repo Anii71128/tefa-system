@@ -71,9 +71,7 @@ class MidtransNotificationController extends Controller
             ], 422);
         }
         try {
-            $statusLookupId = $data['transaction_id'] ?? $orderId;
-
-            $verified = $midtrans->getTransactionStatus($statusLookupId);
+            $verified = $midtrans->getTransactionStatus($orderId);
         } catch (\Throwable $e) {
             report($e);
 
