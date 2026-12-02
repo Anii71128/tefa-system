@@ -14,7 +14,10 @@ class ProgressController extends Controller
      */
     public function index(Request $request)
     {
-        $tasks = ProductionStudent::with('production.product')
+        $tasks = ProductionStudent::with([
+            'production.product',
+            'latestQualityControl',
+        ])
             ->where('student_id', $request->user()->id)
             ->latest()
             ->paginate(10);
@@ -27,7 +30,10 @@ class ProgressController extends Controller
      */
     public function edit(Request $request, int $id)
     {
-        $task = ProductionStudent::with('production.product')
+        $task = ProductionStudent::with([
+            'production.product',
+            'latestQualityControl.checkedBy',
+        ])
             ->where('student_id', $request->user()->id)
             ->findOrFail($id);
 
@@ -35,18 +41,31 @@ class ProgressController extends Controller
     }
 
     /**
-     * Menyimpan pembaruan progres tugas.
+     * Menyimpan pembaruan atau pengumpulan ulang tugas.
      */
     public function update(Request $request, int $id)
     {
         $task = ProductionStudent::where('student_id', $request->user()->id)
             ->findOrFail($id);
 
+        $latestQC = $task->latestQualityControl;
+
+        $needsResubmission = $latestQC?->status === 'revision';
+
         $validated = $request->validate([
-            'progress' => ['required', 'integer', 'min:0', 'max:100'],
-            'work_notes' => ['nullable', 'string', 'max:2000'],
-            'submission_file' => [
+            'progress' => [
+                'required',
+                'integer',
+                'min:0',
+                'max:100',
+            ],
+            'work_notes' => [
                 'nullable',
+                'string',
+                'max:2000',
+            ],
+            'submission_file' => [
+                $needsResubmission ? 'required' : 'nullable',
                 'file',
                 'mimes:pdf,doc,docx,xls,xlsx,ppt,pptx,jpg,jpeg,png,zip',
                 'max:10240',
@@ -56,19 +75,22 @@ class ProgressController extends Controller
             'progress.integer' => 'Progres harus berupa angka.',
             'progress.min' => 'Progres minimal 0%.',
             'progress.max' => 'Progres maksimal 100%.',
+            'submission_file.required' => 'Silakan unggah file hasil perbaikan sebelum mengirim ulang tugas.',
             'submission_file.mimes' => 'Format file tidak didukung.',
             'submission_file.max' => 'Ukuran file maksimal 10 MB.',
         ]);
 
         if ($request->hasFile('submission_file')) {
+            $oldFile = $task->submission_file;
+
             $newFile = $request->file('submission_file')
                 ->store('submissions', 'public');
 
-            if ($task->submission_file) {
-                Storage::disk('public')->delete($task->submission_file);
-            }
-
             $task->submission_file = $newFile;
+
+            if ($oldFile) {
+                Storage::disk('public')->delete($oldFile);
+            }
         }
 
         $task->progress = $validated['progress'];
@@ -85,7 +107,12 @@ class ProgressController extends Controller
         $task->save();
 
         return redirect()
-            ->route('siswa.progress.index')
-            ->with('success', 'Progres tugas berhasil diperbarui.');
+            ->route('siswa.tasks.show', $task->id)
+            ->with(
+                'success',
+                $needsResubmission
+                ? 'Tugas berhasil dikirim ulang untuk pemeriksaan QC.'
+                : 'Progres tugas berhasil diperbarui.'
+            );
     }
 }

@@ -18,6 +18,7 @@ class QualityControlController extends Controller
     {
         $query = QualityControl::with([
             'production.product',
+            'productionStudent.student',
             'checkedBy',
         ])->latest();
 
@@ -113,6 +114,7 @@ class QualityControlController extends Controller
     {
         $qualityControl->load([
             'production.product',
+            'productionStudent.student',
             'checkedBy',
         ]);
 

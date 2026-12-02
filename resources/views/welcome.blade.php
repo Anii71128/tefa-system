@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="id" class="scroll-smooth">
 
 <head>
     <meta charset="UTF-8">
@@ -14,436 +14,780 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 
-<body class="min-h-screen bg-[#F7F9F8] font-sans text-gray-800 antialiased">
+@php
+    // ------------------------------------------------------------
+    // IKON
+    // ------------------------------------------------------------
+    $icons = [
+        'package' => 'M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4',
+        'cart' => 'M3 3h2l2.4 12.4A2 2 0 009.4 17H19a2 2 0 001.9-1.4L23 9H6',
+        'factory' => 'M3 21V9l6 3V9l6 3V5h6v16H3z',
+        'stack' => 'M4 7h16M4 12h16M4 17h16',
+        'users' => 'M17 20h5v-2a4 4 0 00-5-3.87M9 20H2v-2a4 4 0 017.75-1.38M15 7a3 3 0 11-6 0 3 3 0 016 0zm5 2a3 3 0 11-6 0 3 3 0 016 0z',
+        'shield' => 'M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11zm-3-11l2 2 4-4',
+        'chart' => 'M3 3v18h18M7 14l4-4 4 4 6-7',
+        'cap' => 'M12 6.5L3 11l9 4.5 9-4.5-9-4.5zM7 13v4.5c3.3 2.2 6.7 2.2 10 0V13',
+        'arrow' => 'M13 7l5 5m0 0l-5 5m5-5H6',
+        'login' => 'M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4m-4-4l5-5m0 0l-5-5m5 5H3',
+    ];
 
+    // ------------------------------------------------------------
+    // DATA DARI DATABASE (langsung di Blade, cache 5 menit)
+    //
+    // Asumsi tabel (sesuaikan jika berbeda):
+    //  - products    : id, name, [category], [price], [stock]
+    //  - productions : id, product_id, production_date, [quantity]
+    //  - orders      : opsional (model App\Models\Order)
+    // Kolom dalam [ ] opsional; bagian terkait otomatis disembunyikan.
+    // ------------------------------------------------------------
+    $emptyLanding = [
+        'stats' => [],
+        'trend' => ['labels' => [], 'values' => []],
+        'topProducts' => [],
+        'categories' => [],
+        'latestProducts' => [],
+    ];
+
+    try {
+        $landing = \Illuminate\Support\Facades\Cache::remember('welcome.landing', now()->addMinutes(5), function () {
+            $col = fn($table, $column) => \Illuminate\Support\Facades\Schema::hasColumn($table, $column);
+
+            $hasQty = $col('productions', 'quantity');
+            $hasStock = $col('products', 'stock');
+            $hasCategory = $col('products', 'category');
+            $hasPrice = $col('products', 'price');
+            $hasOrders = class_exists(\App\Models\Order::class)
+                && \Illuminate\Support\Facades\Schema::hasTable('orders');
+
+            // 1. Tren produksi 6 bulan terakhir
+            $months = collect(range(5, 0))->map(fn($i) => now()->startOfMonth()->subMonths($i));
+
+            $rows = \App\Models\Production::query()
+                ->where('production_date', '>=', $months->first())
+                ->get($hasQty ? ['production_date', 'quantity'] : ['production_date']);
+
+            $trendValues = $months->map(function ($month) use ($rows, $hasQty) {
+                $inMonth = $rows->filter(fn($row) => $row->production_date
+                    && \Carbon\Carbon::parse($row->production_date)->format('Y-m') === $month->format('Y-m'));
+
+                return $hasQty ? (int) $inMonth->sum('quantity') : $inMonth->count();
+            })->all();
+
+            $trend = [
+                'labels' => $months->map(fn($m) => $m->copy()->locale('id')->translatedFormat('M'))->all(),
+                'values' => $trendValues,
+            ];
+
+            // 2. Produk terbanyak diproduksi (top 5)
+            $topProducts = \App\Models\Production::query()
+                ->select('product_id', \Illuminate\Support\Facades\DB::raw(($hasQty ? 'SUM(quantity)' : 'COUNT(*)') . ' as total'))
+                ->groupBy('product_id')
+                ->orderByDesc('total')
+                ->limit(5)
+                ->with('product:id,name')
+                ->get()
+                ->map(fn($row) => [
+                    'name' => $row->product?->name ?? 'Produk tidak tersedia',
+                    'total' => (int) $row->total,
+                ])
+                ->values()
+                ->all();
+
+            // 3. Komposisi kategori produk
+            $categories = [];
+
+            if ($hasCategory) {
+                $categories = \App\Models\Product::query()
+                    ->select('category', \Illuminate\Support\Facades\DB::raw('COUNT(*) as total'))
+                    ->whereNotNull('category')
+                    ->groupBy('category')
+                    ->orderByDesc('total')
+                    ->limit(5)
+                    ->get()
+                    ->map(fn($row) => ['name' => (string) $row->category, 'total' => (int) $row->total])
+                    ->all();
+            }
+
+            // 4. Produk terbaru
+            $latestProducts = \App\Models\Product::query()
+                ->latest()
+                ->limit(4)
+                ->get()
+                ->map(fn($product) => [
+                    'name' => $product->name,
+                    'category' => $hasCategory ? ($product->getAttributes()['category'] ?? null) : null,
+                    'price' => $hasPrice ? ($product->getAttributes()['price'] ?? null) : null,
+                    'stock' => $hasStock ? ($product->getAttributes()['stock'] ?? null) : null,
+                ])
+                ->all();
+
+            // 5. Kartu statistik
+            $stats = [
+                [
+                    'label' => 'Total Produk',
+                    'value' => \App\Models\Product::count(),
+                    'hint' => 'Produk terdaftar',
+                    'icon' => 'package',
+                ],
+                [
+                    'label' => $hasQty ? 'Unit Diproduksi' : 'Total Produksi',
+                    'value' => $hasQty ? (int) \App\Models\Production::sum('quantity') : \App\Models\Production::count(),
+                    'hint' => $hasQty ? 'Akumulasi seluruh produksi' : 'Kegiatan produksi tercatat',
+                    'icon' => 'factory',
+                ],
+            ];
+
+            if ($hasStock) {
+                $stats[] = [
+                    'label' => 'Total Stok',
+                    'value' => (int) \App\Models\Product::sum('stock'),
+                    'hint' => 'Stok seluruh produk',
+                    'icon' => 'stack',
+                ];
+            }
+
+            if ($hasOrders) {
+                $stats[] = [
+                    'label' => 'Total Pesanan',
+                    'value' => \App\Models\Order::count(),
+                    'hint' => 'Pesanan pelanggan',
+                    'icon' => 'cart',
+                ];
+            }
+
+            return compact('stats', 'trend', 'topProducts', 'categories', 'latestProducts');
+        });
+    } catch (\Throwable $e) {
+        // Jika tabel/model belum siap, halaman tetap tampil tanpa data.
+        report($e);
+        $landing = $emptyLanding;
+    }
+
+    $stats = $landing['stats'];
+    $trend = $landing['trend'];
+    $topProducts = $landing['topProducts'];
+    $categories = $landing['categories'];
+    $latestProducts = $landing['latestProducts'];
+
+    $fmt = fn($n) => number_format((float) $n, 0, ',', '.');
+
+    // ------------------------------------------------------------
+    // GRAFIK TREN (kurva halus)
+    // ------------------------------------------------------------
+    $tLabels = $trend['labels'];
+    $tValues = $trend['values'];
+    $tn = count($tValues);
+    $tTotal = array_sum($tValues);
+    $hasTrend = $tTotal > 0;
+
+    $tMax = $tn ? max($tValues) : 0;
+    $niceMax = max(4, (int) (ceil($tMax / 4) * 4));
+
+    $cW = 440;
+    $cH = 220;
+    $pL = 36;
+    $pR = 16;
+    $pT = 34;
+    $pB = 32;
+    $pW = $cW - $pL - $pR;
+    $pH = $cH - $pT - $pB;
+
+    $tPts = [];
+    foreach ($tValues as $i => $v) {
+        $tPts[] = [
+            'x' => $pL + ($tn > 1 ? ($pW * $i) / ($tn - 1) : $pW / 2),
+            'y' => $pT + (($niceMax - $v) / $niceMax) * $pH,
+            'v' => $v,
+            'l' => $tLabels[$i] ?? '',
+        ];
+    }
+
+    $curve = '';
+    foreach ($tPts as $i => $p) {
+        if ($i === 0) {
+            $curve = 'M' . round($p['x'], 1) . ',' . round($p['y'], 1);
+        } else {
+            $prev = $tPts[$i - 1];
+            $mx = ($prev['x'] + $p['x']) / 2;
+            $curve .= ' C' . round($mx, 1) . ',' . round($prev['y'], 1)
+                . ' ' . round($mx, 1) . ',' . round($p['y'], 1)
+                . ' ' . round($p['x'], 1) . ',' . round($p['y'], 1);
+        }
+    }
+
+    $baseY = $pT + $pH;
+    $areaPath = $tn >= 2
+        ? $curve . ' L' . round($tPts[$tn - 1]['x'], 1) . ',' . $baseY . ' L' . round($tPts[0]['x'], 1) . ',' . $baseY . ' Z'
+        : '';
+
+    // Pertumbuhan bulan terakhir dibanding bulan sebelumnya
+    $growth = null;
+    if ($tn >= 2 && $tValues[$tn - 2] > 0) {
+        $growth = round((($tValues[$tn - 1] - $tValues[$tn - 2]) / $tValues[$tn - 2]) * 100);
+    }
+
+    // ------------------------------------------------------------
+    // DONUT KATEGORI
+    // ------------------------------------------------------------
+    $catTotal = collect($categories)->sum('total');
+    $palette = ['#14583F', '#2E9E6B', '#6EC9A0', '#B7E4CF', '#C7D2FE'];
+    $radius = 42;
+    $circ = 2 * M_PI * $radius;
+
+    // ------------------------------------------------------------
+    // BAR PRODUK TERBANYAK
+    // ------------------------------------------------------------
+    $topMax = max(collect($topProducts)->max('total') ?? 0, 1);
+
+    // ------------------------------------------------------------
+    // KONTEN STATIS
+    // ------------------------------------------------------------
+    $features = [
+        ['01', 'Manajemen Produk', 'Kelola produk, kategori, harga, dan stok TEFA.', 'package'],
+        ['02', 'Manajemen Pesanan', 'Catat pesanan dan pantau proses transaksi.', 'cart'],
+        ['03', 'Manajemen Produksi', 'Atur kegiatan produksi dan pantau pengerjaan.', 'factory'],
+        ['04', 'Penugasan Siswa', 'Kelola tugas, tenggat, dan progres siswa.', 'users'],
+        ['05', 'Quality Control', 'Catat pemeriksaan kualitas hasil produksi.', 'shield'],
+        ['06', 'Evaluasi', 'Nilai keterampilan, kedisiplinan, dan kualitas kerja.', 'chart'],
+    ];
+
+    $steps = [
+        ['1', 'Produk & Pesanan', 'Pengelolaan produk dan pencatatan pesanan.'],
+        ['2', 'Proses Produksi', 'Pengaturan produksi dan penugasan siswa.'],
+        ['3', 'Quality Control', 'Pemeriksaan kualitas hasil produksi.'],
+        ['4', 'Evaluasi', 'Penilaian dan pencatatan hasil pekerjaan.'],
+    ];
+@endphp
+
+<body class="min-h-screen bg-[#F6F8F7] font-sans text-gray-800 antialiased">
+
+    {{-- ============================================ --}}
     {{-- NAVBAR --}}
-    <nav class="sticky top-0 z-40 border-b border-gray-100 bg-white/95 backdrop-blur-xl">
-        <div class="mx-auto flex h-[76px] max-w-[1440px] items-center justify-between px-5 sm:px-8 lg:px-10">
+    {{-- ============================================ --}}
+    <header class="sticky top-0 z-40 border-b border-gray-100 bg-white/90 backdrop-blur">
+        <div class="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-4 px-5 sm:px-8">
 
             <a href="{{ url('/') }}" class="flex items-center gap-3">
-                <div
-                    class="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-green-700 text-white shadow-lg shadow-emerald-200/60">
-                    <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M12 6.5L3 11l9 4.5 9-4.5-9-4.5z" />
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M7 13v4.5c3.3 2.2 6.7 2.2 10 0V13M21 11v6" />
+                <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-[#14583F] text-white">
+                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
+                            d="{{ $icons['cap'] }}" />
                     </svg>
-                </div>
-
-                <div>
-                    <h1 class="text-xl font-extrabold tracking-tight text-gray-900">
-                        TEFA<span class="text-emerald-600">.</span>
-                    </h1>
-                    <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-gray-400">
-                        Management System
-                    </p>
-                </div>
-            </a>
-
-            <div class="flex items-center gap-3">
-                <span class="hidden text-sm font-medium text-gray-400 sm:block">
-                    Teaching Factory Platform
                 </span>
 
-                <a href="{{ route('login') }}"
-                    class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-emerald-200/60 transition hover:-translate-y-0.5 hover:bg-emerald-700">
-                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4m-4-4l5-5m0 0l-5-5m5 5H3" />
-                    </svg>
-                    Masuk Sistem
-                </a>
-            </div>
+                <span class="leading-none">
+                    <span class="block text-lg font-extrabold tracking-tight text-gray-900">
+                        TEFA<span class="text-emerald-600">.</span>
+                    </span>
+                    <span class="mt-1 block text-[9px] font-semibold uppercase tracking-[0.18em] text-gray-400">
+                        Management System
+                    </span>
+                </span>
+            </a>
+
+            <nav class="hidden items-center gap-8 text-xs font-semibold text-gray-500 md:flex">
+                <a href="#statistik" class="transition hover:text-[#14583F]">Statistik</a>
+                <a href="#fitur" class="transition hover:text-[#14583F]">Fitur</a>
+                <a href="#alur" class="transition hover:text-[#14583F]">Alur</a>
+            </nav>
+
+            <a href="{{ route('login') }}"
+                class="inline-flex items-center justify-center gap-2 rounded-xl bg-[#14583F] px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#104A34] hover:shadow-md">
+                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="{{ $icons['login'] }}" />
+                </svg>
+                Masuk Sistem
+            </a>
         </div>
-    </nav>
+    </header>
 
+    <main>
 
-    {{-- MAIN CONTENT --}}
-    <main class="mx-auto max-w-[1440px] px-5 py-8 sm:px-8 lg:px-10 lg:py-10">
+        {{-- ============================================ --}}
+        {{-- HERO + GRAFIK TREN PRODUKSI --}}
+        {{-- ============================================ --}}
+        <section class="mx-auto w-full max-w-7xl px-5 pb-16 pt-12 sm:px-8 sm:pt-16 lg:pb-20 lg:pt-20">
+            <div class="flex flex-col items-center gap-12 lg:flex-row lg:gap-16">
 
-        {{-- WELCOME HERO --}}
-        <section
-            class="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-emerald-700 via-green-700 to-green-900 p-7 shadow-xl shadow-emerald-900/10 sm:p-10 lg:p-12">
+                {{-- Teks --}}
+                <div class="w-full min-w-0 flex-1 text-center lg:text-left">
 
-            {{-- Decorative --}}
-            <div class="absolute -right-20 -top-32 h-80 w-80 rounded-full border-[40px] border-white/5"></div>
-            <div class="absolute -bottom-40 right-1/3 h-80 w-80 rounded-full bg-white/5 blur-3xl"></div>
+                    <span
+                        class="inline-flex items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50 px-3.5 py-1.5 text-[11px] font-semibold text-emerald-700">
+                        <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+                        Teaching Factory Management System
+                    </span>
 
-            <div class="relative z-10 flex flex-col items-start justify-between gap-10 lg:flex-row lg:items-center">
+                    <h1
+                        class="mt-6 text-3xl font-extrabold leading-tight tracking-tight text-gray-900 sm:text-4xl lg:text-[44px] lg:leading-[1.15]">
+                        Pantau produksi TEFA
+                        <span class="text-[#176B50]">secara langsung dan transparan</span>
+                    </h1>
 
-                <div class="max-w-2xl">
-                    <div
-                        class="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2 text-xs font-semibold text-emerald-50 backdrop-blur">
-                        <span class="h-2 w-2 rounded-full bg-emerald-300"></span>
-                        TEACHING FACTORY MANAGEMENT SYSTEM
-                    </div>
-
-                    <h2
-                        class="mt-7 text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-4xl lg:text-5xl">
-                        Selamat Datang di
-                        <span class="text-emerald-300">Sistem TEFA</span>
-                    </h2>
-
-                    <p class="mt-5 max-w-xl text-sm leading-7 text-emerald-50/85 sm:text-base">
-                        Platform terintegrasi untuk membantu pengelolaan Teaching Factory,
-                        mulai dari manajemen produk, pesanan, kegiatan produksi,
-                        penugasan siswa, hingga evaluasi.
+                    <p class="mx-auto mt-5 max-w-xl text-sm leading-7 text-gray-500 sm:text-base lg:mx-0">
+                        Data produk dan produksi ditampilkan langsung dari sistem, mulai dari manajemen produk,
+                        pesanan, penugasan siswa, hingga evaluasi.
                     </p>
 
-                    <div class="mt-8 flex flex-wrap gap-3">
+                    <div class="mt-8 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
                         <a href="{{ route('login') }}"
-                            class="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3.5 text-sm font-extrabold text-emerald-700 shadow-lg transition hover:-translate-y-1 hover:bg-emerald-50">
+                            class="inline-flex items-center justify-center gap-2 rounded-xl bg-[#14583F] px-6 py-3 text-xs font-semibold text-white shadow-sm transition hover:bg-[#104A34] hover:shadow-md sm:text-sm">
                             Mulai Sekarang
                             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M13 7l5 5m0 0l-5 5m5-5H6" />
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
+                                    d="{{ $icons['arrow'] }}" />
                             </svg>
                         </a>
 
-                        <a href="#fitur"
-                            class="rounded-xl border border-white/25 bg-white/10 px-6 py-3.5 text-sm font-bold text-white transition hover:bg-white/20">
-                            Lihat Fitur Sistem
+                        <a href="#statistik"
+                            class="inline-flex items-center justify-center rounded-xl border border-gray-200 bg-white px-6 py-3 text-xs font-semibold text-gray-700 transition hover:border-emerald-200 hover:text-[#14583F] sm:text-sm">
+                            Lihat Statistik
                         </a>
                     </div>
                 </div>
 
-                {{-- Hero Illustration --}}
-                <div class="hidden w-full max-w-sm lg:block">
-                    <div class="rounded-3xl border border-white/20 bg-white/10 p-6 backdrop-blur-md">
-                        <div class="flex items-center justify-between">
-                            <div>
-                                <p class="text-xs font-medium text-emerald-100">PLATFORM TEFA</p>
-                                <h3 class="mt-1 text-lg font-extrabold text-white">Satu Sistem Terintegrasi</h3>
-                            </div>
-                            <div class="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/15 text-white">
-                                <svg class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                        d="M3 13h8V3H3v10zm10 8h8V11h-8v10zm0-18v4h8V3h-8zM3 21h8v-4H3v4z" />
-                                </svg>
-                            </div>
-                        </div>
+                {{-- Kartu grafik tren produksi --}}
+                <div class="w-full lg:max-w-[480px] lg:shrink-0">
+                    <div class="rounded-2xl border border-gray-100 bg-white p-5 shadow-xl shadow-emerald-900/5 sm:p-6">
 
-                        <div class="mt-7 grid grid-cols-2 gap-3">
-                            @foreach ([
-                                    ['Produk', 'package'],
-                                    ['Pesanan', 'shopping-cart'],
-                                    ['Produksi', 'factory'],
-                                    ['Evaluasi', 'clipboard-check'],
-                                ] as $item)
-                                <div class="rounded-2xl border border-white/10 bg-white/10 p-4">
-                                    <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-white/15 text-white">
-                                        @if ($item[1] === 'package')
-                                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                    d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-                                            </svg>
-                                        @elseif ($item[1] === 'shopping-cart')
-                                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                    d="M3 3h2l2.4 12.4A2 2 0 009.4 17H19a2 2 0 001.9-1.4L23 9H6" />
-                                            </svg>
-                                        @elseif ($item[1] === 'factory')
-                                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                    d="M3 21V9l6 3V9l6 3V5h6v16H3z" />
-                                            </svg>
-                                        @else
-                                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                    d="M9 12l2 2 4-4m5-2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                            </svg>
-                                        @endif
-                                    </div>
-                                    <p class="mt-3 text-sm font-bold text-white">{{ $item[0] }}</p>
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-3">
+                                    <span class="h-6 w-1.5 shrink-0 rounded-full bg-[#168653]"></span>
+                                    <h3 class="text-sm font-bold text-gray-800">Tren Produksi</h3>
                                 </div>
-                            @endforeach
-                        </div>
 
-                        <div class="mt-4 rounded-2xl bg-white p-4">
-                            <div class="flex items-center gap-3">
-                                <div
-                                    class="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
-                                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                            d="M5 13l4 4L19 7" />
-                                    </svg>
-                                </div>
-                                <div>
-                                    <p class="text-sm font-extrabold text-gray-800">Pengelolaan Terintegrasi</p>
-                                    <p class="text-xs text-gray-400">Seluruh aktivitas dalam satu platform</p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-            </div>
-        </section>
-
-
-        {{-- SYSTEM OVERVIEW --}}
-        <section class="mt-10">
-            <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-                <div>
-                    <p class="text-xs font-extrabold uppercase tracking-[0.18em] text-emerald-600">
-                        System Overview
-                    </p>
-                    <h2 class="mt-2 text-2xl font-extrabold tracking-tight text-gray-900">
-                        Mengenal Fitur TEFA
-                    </h2>
-                    <p class="mt-2 text-sm text-gray-500">
-                        Modul utama yang tersedia dalam sistem manajemen Teaching Factory.
-                    </p>
-                </div>
-
-                <span class="text-xs font-medium text-gray-400">
-                    6 Modul Utama
-                </span>
-            </div>
-
-            <div id="fitur" class="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-
-                @php
-                    $features = [
-                        [
-                            'number' => '01',
-                            'title' => 'Manajemen Produk',
-                            'description' => 'Mengelola data produk, kategori, harga, stok, dan informasi produk TEFA.',
-                            'icon' => 'package',
-                        ],
-                        [
-                            'number' => '02',
-                            'title' => 'Manajemen Pesanan',
-                            'description' => 'Mengelola pesanan pelanggan serta memantau proses transaksi.',
-                            'icon' => 'shopping-cart',
-                        ],
-                        [
-                            'number' => '03',
-                            'title' => 'Manajemen Produksi',
-                            'description' => 'Mengatur kegiatan produksi dan memantau proses pengerjaan.',
-                            'icon' => 'factory',
-                        ],
-                        [
-                            'number' => '04',
-                            'title' => 'Penugasan Siswa',
-                            'description' => 'Mengelola tugas, tenggat waktu, dan progres pengerjaan siswa.',
-                            'icon' => 'users',
-                        ],
-                        [
-                            'number' => '05',
-                            'title' => 'Quality Control',
-                            'description' => 'Mendukung pemeriksaan dan pencatatan kualitas hasil produksi.',
-                            'icon' => 'shield-check',
-                        ],
-                        [
-                            'number' => '06',
-                            'title' => 'Evaluasi',
-                            'description' => 'Mencatat hasil evaluasi keterampilan, kedisiplinan, dan kualitas kerja siswa.',
-                            'icon' => 'chart',
-                        ],
-                    ];
-                @endphp
-
-                @foreach ($features as $feature)
-                    <div
-                        class="group rounded-2xl border border-gray-100 bg-white p-6 shadow-sm transition duration-300 hover:-translate-y-1 hover:border-emerald-200 hover:shadow-xl hover:shadow-emerald-900/5">
-
-                        <div class="flex items-center justify-between">
-                            <div
-                                class="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700 transition group-hover:bg-emerald-600 group-hover:text-white">
-
-                                @if ($feature['icon'] === 'package')
-                                    <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                            d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-                                    </svg>
-                                @elseif ($feature['icon'] === 'shopping-cart')
-                                    <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                            d="M3 3h2l2.4 12.4A2 2 0 009.4 17H19a2 2 0 001.9-1.4L23 9H6" />
-                                    </svg>
-                                @elseif ($feature['icon'] === 'factory')
-                                    <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                            d="M3 21V9l6 3V9l6 3V5h6v16H3z" />
-                                    </svg>
-                                @elseif ($feature['icon'] === 'users')
-                                    <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                            d="M17 20h5v-2a4 4 0 00-5-3.87M9 20H2v-2a4 4 0 017.75-1.38M15 7a3 3 0 11-6 0 3 3 0 016 0zm5 2a3 3 0 11-6 0 3 3 0 016 0z" />
-                                    </svg>
-                                @elseif ($feature['icon'] === 'shield-check')
-                                    <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                            d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11zm-3-11l2 2 4-4" />
-                                    </svg>
-                                @else
-                                    <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                            d="M3 3v18h18M7 14l4-4 4 4 6-7" />
-                                    </svg>
-                                @endif
+                                <p class="mt-1 pl-[18px] text-[11px] text-gray-400">
+                                    6 bulan terakhir
+                                </p>
                             </div>
 
-                            <span class="text-3xl font-extrabold text-gray-100 transition group-hover:text-emerald-100">
-                                {{ $feature['number'] }}
-                            </span>
-                        </div>
-
-                        <h3 class="mt-5 text-base font-extrabold text-gray-900">
-                            {{ $feature['title'] }}
-                        </h3>
-
-                        <p class="mt-2 text-sm leading-7 text-gray-500">
-                            {{ $feature['description'] }}
-                        </p>
-
-                        <div class="mt-5 h-1 w-9 rounded-full bg-emerald-500 transition-all group-hover:w-16"></div>
-                    </div>
-                @endforeach
-
-            </div>
-        </section>
-
-
-        {{-- WORKFLOW --}}
-        <section class="mt-12 rounded-3xl border border-gray-100 bg-white p-7 shadow-sm sm:p-9">
-
-            <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                <div>
-                    <p class="text-xs font-extrabold uppercase tracking-[0.18em] text-emerald-600">
-                        Workflow
-                    </p>
-                    <h2 class="mt-2 text-2xl font-extrabold text-gray-900">
-                        Alur Pengelolaan TEFA
-                    </h2>
-                    <p class="mt-2 text-sm text-gray-500">
-                        Gambaran tahapan aktivitas dalam sistem.
-                    </p>
-                </div>
-
-                <div
-                    class="hidden h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 sm:flex">
-                    <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M4 12h16m-6-6l6 6-6 6" />
-                    </svg>
-                </div>
-            </div>
-
-            <div class="mt-9 grid gap-7 sm:grid-cols-2 lg:grid-cols-4">
-                @foreach ([
-                        ['01', 'Produk & Pesanan', 'Pengelolaan produk dan pencatatan pesanan.'],
-                        ['02', 'Proses Produksi', 'Pengaturan produksi dan penugasan siswa.'],
-                        ['03', 'Quality Control', 'Pemeriksaan kualitas hasil produksi.'],
-                        ['04', 'Evaluasi', 'Penilaian dan pencatatan hasil pekerjaan.'],
-                    ] as $step)
-                    <div class="relative">
-                        <div
-                            class="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-600 text-sm font-extrabold text-white shadow-lg shadow-emerald-100">
-                            {{ $step[0] }}
-                        </div>
-
-                        <h3 class="mt-4 text-sm font-extrabold text-gray-900">
-                            {{ $step[1] }}
-                        </h3>
-
-                        <p class="mt-2 text-xs leading-6 text-gray-500">
-                            {{ $step[2] }}
-                        </p>
-                    </div>
-                @endforeach
-            </div>
-        </section>
-
-
-        {{-- USER ROLES --}}
-        <section class="mt-12">
-            <div class="text-center">
-                <p class="text-xs font-extrabold uppercase tracking-[0.18em] text-emerald-600">
-                    User Access
-                </p>
-
-                <h2 class="mt-2 text-2xl font-extrabold text-gray-900">
-                    Akses Berdasarkan Peran
-                </h2>
-
-                <p class="mx-auto mt-2 max-w-xl text-sm leading-7 text-gray-500">
-                    Setiap pengguna memiliki akses dan tanggung jawab
-                    sesuai dengan peran masing-masing dalam sistem TEFA.
-                </p>
-            </div>
-
-            <div class="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-
-                @foreach ([
-                        ['Admin', 'Mengelola dan mengawasi keseluruhan sistem.', 'shield-check'],
-                        ['Guru', 'Mengelola produk, produksi, pesanan, dan evaluasi.', 'graduation-cap'],
-                        ['Siswa', 'Melihat tugas, mengirim progres, dan memantau evaluasi.', 'book-open'],
-                        ['User', 'Mengakses layanan dan melakukan pemesanan produk.', 'user'],
-                    ] as $role)
-                    <div
-                        class="rounded-2xl border border-gray-100 bg-white p-5 text-center shadow-sm transition hover:-translate-y-1 hover:shadow-lg">
-                        <div
-                            class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
-                            @if ($role[2] === 'shield-check')
-                                <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                        d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11zm-3-11l2 2 4-4" />
-                                </svg>
-                            @elseif ($role[2] === 'graduation-cap')
-                                <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                        d="M12 6.5L3 11l9 4.5 9-4.5-9-4.5zM7 13v4.5c3.3 2.2 6.7 2.2 10 0V13" />
-                                </svg>
-                            @elseif ($role[2] === 'book-open')
-                                <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                        d="M12 7v14m0-14C7 3 3 5 3 5v14s4-2 9 2m0-14c5-4 9-2 9-2v14s-4-2-9 2" />
-                                </svg>
-                            @else
-                                <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                        d="M20 21a8 8 0 00-16 0m12-13a4 4 0 11-8 0 4 4 0 018 0z" />
-                                </svg>
+                            @if ($growth !== null)
+                                <span
+                                    class="inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[10px] font-semibold
+                                            {{ $growth >= 0 ? 'bg-[#E5F7EE] text-[#176B50]' : 'bg-rose-50 text-rose-600' }}">
+                                    <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="{{ $growth >= 0 ? 'm4 16 6-6 4 4 6-8M14 6h6v6' : 'm4 8 6 6 4-4 6 8M14 18h6v-6' }}" />
+                                    </svg>
+                                    {{ $growth >= 0 ? '+' : '' }}{{ $growth }}% bulan ini
+                                </span>
                             @endif
                         </div>
 
-                        <h3 class="mt-4 text-sm font-extrabold text-gray-900">
-                            {{ $role[0] }}
-                        </h3>
+                        @if ($hasTrend)
+                            <div class="mt-4">
+                                <svg viewBox="0 0 {{ $cW }} {{ $cH }}" class="h-auto w-full" role="img"
+                                    aria-label="Grafik tren produksi 6 bulan terakhir">
 
-                        <p class="mt-2 text-xs leading-6 text-gray-500">
-                            {{ $role[1] }}
-                        </p>
+                                    <defs>
+                                        <linearGradient id="trendArea" x1="0" y1="0" x2="0" y2="1">
+                                            <stop offset="0%" stop-color="#2E9E6B" stop-opacity="0.25" />
+                                            <stop offset="100%" stop-color="#2E9E6B" stop-opacity="0" />
+                                        </linearGradient>
+                                    </defs>
+
+                                    {{-- Garis bantu & label sumbu Y --}}
+                                    @for ($k = 0; $k <= 4; $k++)
+                                        @php
+                                            $gv = ($niceMax / 4) * $k;
+                                            $gy = $pT + (($niceMax - $gv) / $niceMax) * $pH;
+                                        @endphp
+
+                                        <line x1="{{ $pL }}" x2="{{ $cW - $pR }}" y1="{{ $gy }}" y2="{{ $gy }}" stroke="#EEF0F2"
+                                            stroke-width="1" />
+
+                                        <text x="{{ $pL - 8 }}" y="{{ $gy + 4 }}" text-anchor="end" font-size="11"
+                                            fill="#9CA3AF">
+                                            {{ $fmt($gv) }}
+                                        </text>
+                                    @endfor
+
+                                    @if ($areaPath)
+                                        <path d="{{ $areaPath }}" fill="url(#trendArea)" />
+                                    @endif
+
+                                    <path d="{{ $curve }}" fill="none" stroke="#2E9E6B" stroke-width="3"
+                                        stroke-linecap="round" stroke-linejoin="round" />
+
+                                    @foreach ($tPts as $i => $p)
+                                        @php $isLast = $i === $tn - 1; @endphp
+
+                                        <circle cx="{{ $p['x'] }}" cy="{{ $p['y'] }}" r="{{ $isLast ? 5 : 4 }}"
+                                            fill="{{ $isLast ? '#14583F' : '#FFFFFF' }}" stroke="#2E9E6B" stroke-width="2.5" />
+
+                                        <text x="{{ $p['x'] }}" y="{{ $cH - 10 }}" text-anchor="middle" font-size="11"
+                                            font-weight="{{ $isLast ? '700' : '500' }}"
+                                            fill="{{ $isLast ? '#14583F' : '#6B7280' }}">
+                                            {{ $p['l'] }}
+                                        </text>
+
+                                        @if ($isLast)
+                                            <rect x="{{ $p['x'] - 22 }}" y="{{ $p['y'] - 34 }}" width="44" height="22" rx="7"
+                                                fill="#14583F" />
+
+                                            <text x="{{ $p['x'] }}" y="{{ $p['y'] - 19 }}" text-anchor="middle" font-size="12"
+                                                font-weight="700" fill="#FFFFFF">
+                                                {{ $fmt($p['v']) }}
+                                            </text>
+                                        @endif
+                                    @endforeach
+                                </svg>
+                            </div>
+
+                            <div
+                                class="mt-3 flex items-center justify-between gap-3 border-t border-gray-100 pt-3 text-[11px] text-gray-400">
+                                <span>Total 6 bulan</span>
+                                <span class="font-bold text-gray-800">{{ $fmt($tTotal) }}</span>
+                            </div>
+                        @else
+                            <div
+                                class="mt-5 flex flex-col items-center justify-center rounded-xl border border-dashed border-gray-200 px-4 py-14 text-center">
+                                <p class="text-xs text-gray-400">Belum ada data produksi untuk ditampilkan.</p>
+                            </div>
+                        @endif
                     </div>
-                @endforeach
-
+                </div>
             </div>
         </section>
 
 
-        {{-- LOGIN CTA --}}
-        <section
-            class="mt-12 overflow-hidden rounded-3xl bg-gradient-to-r from-emerald-700 to-green-800 p-8 shadow-xl shadow-emerald-900/10 sm:p-10">
-            <div class="flex flex-col items-center justify-between gap-7 text-center sm:flex-row sm:text-left">
-                <div>
-                    <h2 class="text-2xl font-extrabold text-white">
-                        Siap Menggunakan Sistem TEFA?
+        {{-- ============================================ --}}
+        {{-- STATISTIK PRODUK --}}
+        {{-- ============================================ --}}
+        <section id="statistik" class="scroll-mt-20 border-y border-gray-100 bg-white">
+            <div class="mx-auto w-full max-w-7xl px-5 py-16 sm:px-8 lg:py-20">
+
+                <div class="mx-auto max-w-xl text-center">
+                    <p class="text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-600">
+                        Statistik TEFA
+                    </p>
+                    <h2 class="mt-3 text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">
+                        Gambaran produk dan produksi
                     </h2>
-                    <p class="mt-3 max-w-xl text-sm leading-7 text-emerald-100">
-                        Silakan masuk menggunakan akun yang telah terdaftar
-                        untuk mengakses fitur sesuai hak akses Anda.
+                    <p class="mt-3 text-sm leading-6 text-gray-500">
+                        Data diperbarui otomatis dari sistem manajemen TEFA.
+                    </p>
+                </div>
+
+                {{-- KARTU STATISTIK --}}
+                @if (count($stats))
+                    <div class="mt-12 flex flex-wrap gap-5">
+                        @foreach ($stats as $stat)
+                            <div
+                                class="flex w-full items-center gap-4 rounded-2xl border border-gray-100 bg-[#FCFDFE] p-5 sm:w-[calc(50%-0.625rem)] lg:flex-1">
+
+                                <span
+                                    class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-emerald-100 bg-emerald-50 text-emerald-700">
+                                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
+                                            d="{{ $icons[$stat['icon']] ?? $icons['chart'] }}" />
+                                    </svg>
+                                </span>
+
+                                <div class="min-w-0">
+                                    <p class="text-2xl font-bold leading-none tracking-tight text-gray-900">
+                                        {{ $fmt($stat['value']) }}
+                                    </p>
+                                    <p class="mt-1.5 text-xs font-semibold text-gray-700">{{ $stat['label'] }}</p>
+                                    <p class="text-[10px] text-gray-400">{{ $stat['hint'] }}</p>
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+
+                {{-- TOP PRODUK + DONUT --}}
+                <div class="mt-5 flex flex-col gap-5 xl:flex-row">
+
+                    {{-- Produk terbanyak diproduksi --}}
+                    <div class="w-full min-w-0 flex-1 rounded-2xl border border-gray-100 bg-[#FCFDFE] p-5 sm:p-6">
+
+                        <div class="flex items-center gap-3">
+                            <span class="h-6 w-1.5 shrink-0 rounded-full bg-[#168653]"></span>
+                            <div class="min-w-0">
+                                <h3 class="text-sm font-bold text-gray-800">Produk Terbanyak Diproduksi</h3>
+                                <p class="mt-0.5 text-[11px] text-gray-400">5 produk teratas</p>
+                            </div>
+                        </div>
+
+                        @if (count($topProducts))
+                            <div class="mt-6 flex flex-col gap-5">
+                                @foreach ($topProducts as $i => $item)
+                                    @php $pct = round(($item['total'] / $topMax) * 100); @endphp
+
+                                    <div class="flex items-center gap-3">
+                                        <span
+                                            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gray-50 text-[11px] font-bold text-gray-500">
+                                            {{ $i + 1 }}
+                                        </span>
+
+                                        <div class="min-w-0 flex-1">
+                                            <div class="flex items-center justify-between gap-3">
+                                                <p class="truncate text-xs font-semibold text-gray-700">
+                                                    {{ $item['name'] }}
+                                                </p>
+                                                <span class="shrink-0 text-xs font-bold text-gray-900">
+                                                    {{ $fmt($item['total']) }}
+                                                </span>
+                                            </div>
+
+                                            <div class="mt-2 h-2 w-full overflow-hidden rounded-full bg-gray-100">
+                                                <div class="h-full rounded-full transition-all duration-500
+                                                            {{ $i === 0 ? 'bg-[#14583F]' : 'bg-[#39966D]' }}"
+                                                    style="width: {{ $pct }}%"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                        @else
+                            <div
+                                class="mt-6 flex items-center justify-center rounded-xl border border-dashed border-gray-200 px-4 py-14 text-center">
+                                <p class="text-xs text-gray-400">Belum ada data produksi produk.</p>
+                            </div>
+                        @endif
+                    </div>
+
+                    {{-- Komposisi kategori (donut) --}}
+                    <div
+                        class="w-full rounded-2xl border border-gray-100 bg-[#FCFDFE] p-5 sm:p-6 xl:w-[380px] xl:shrink-0">
+
+                        <div class="flex items-center gap-3">
+                            <span class="h-6 w-1.5 shrink-0 rounded-full bg-[#168653]"></span>
+                            <div class="min-w-0">
+                                <h3 class="text-sm font-bold text-gray-800">Komposisi Kategori</h3>
+                                <p class="mt-0.5 text-[11px] text-gray-400">Sebaran produk per kategori</p>
+                            </div>
+                        </div>
+
+                        @if ($catTotal > 0)
+                            <div class="mt-6 flex flex-col items-center gap-6 sm:flex-row xl:flex-col">
+
+                                <div class="relative h-40 w-40 shrink-0">
+                                    <svg viewBox="0 0 100 100" class="h-full w-full -rotate-90" role="img"
+                                        aria-label="Komposisi kategori produk">
+                                        <circle cx="50" cy="50" r="{{ $radius }}" fill="none" stroke="#F1F5F3"
+                                            stroke-width="12" />
+
+                                        @php $offset = 0; @endphp
+
+                                        @foreach ($categories as $i => $cat)
+                                            @php
+                                                $len = ($cat['total'] / $catTotal) * $circ;
+                                            @endphp
+
+                                            <circle cx="50" cy="50" r="{{ $radius }}" fill="none"
+                                                stroke="{{ $palette[$i % count($palette)] }}" stroke-width="12"
+                                                stroke-dasharray="{{ round(max($len - 1.5, 0), 2) }} {{ round($circ, 2) }}"
+                                                stroke-dashoffset="{{ round(-$offset, 2) }}" />
+
+                                            @php $offset += $len; @endphp
+                                        @endforeach
+                                    </svg>
+
+                                    <div class="absolute inset-0 flex flex-col items-center justify-center">
+                                        <p class="text-2xl font-bold leading-none text-gray-900">
+                                            {{ $fmt($catTotal) }}
+                                        </p>
+                                        <p class="mt-1 text-[10px] text-gray-400">Produk</p>
+                                    </div>
+                                </div>
+
+                                <ul class="flex w-full min-w-0 flex-col gap-3">
+                                    @foreach ($categories as $i => $cat)
+                                        <li class="flex items-center justify-between gap-3">
+                                            <span class="flex min-w-0 items-center gap-2.5">
+                                                <span class="h-2.5 w-2.5 shrink-0 rounded-full"
+                                                    style="background: {{ $palette[$i % count($palette)] }}"></span>
+                                                <span class="truncate text-xs text-gray-600">{{ $cat['name'] }}</span>
+                                            </span>
+
+                                            <span class="shrink-0 text-xs font-bold text-gray-800">
+                                                {{ round(($cat['total'] / $catTotal) * 100) }}%
+                                            </span>
+                                        </li>
+                                    @endforeach
+                                </ul>
+                            </div>
+                        @else
+                            <div
+                                class="mt-6 flex items-center justify-center rounded-xl border border-dashed border-gray-200 px-4 py-14 text-center">
+                                <p class="text-xs text-gray-400">Belum ada data kategori produk.</p>
+                            </div>
+                        @endif
+                    </div>
+                </div>
+
+                {{-- PRODUK TERBARU --}}
+                @if (count($latestProducts))
+                    <div class="mt-5 rounded-2xl border border-gray-100 bg-[#FCFDFE] p-5 sm:p-6">
+
+                        <div class="flex items-center gap-3">
+                            <span class="h-6 w-1.5 shrink-0 rounded-full bg-[#168653]"></span>
+                            <div class="min-w-0">
+                                <h3 class="text-sm font-bold text-gray-800">Produk Terbaru</h3>
+                                <p class="mt-0.5 text-[11px] text-gray-400">Produk yang baru ditambahkan</p>
+                            </div>
+                        </div>
+
+                        <div class="mt-5 flex flex-wrap gap-4">
+                            @foreach ($latestProducts as $product)
+                                @php
+                                    $stock = $product['stock'];
+                                    [$stockLabel, $stockClass] = match (true) {
+                                        $stock === null => [null, ''],
+                                        $stock <= 0 => ['Habis', 'bg-rose-50 text-rose-600 ring-rose-100'],
+                                        $stock <= 10 => ['Menipis', 'bg-amber-50 text-amber-700 ring-amber-100'],
+                                        default => ['Tersedia', 'bg-emerald-50 text-emerald-700 ring-emerald-100'],
+                                    };
+                                @endphp
+
+                                <div
+                                    class="flex w-full flex-col gap-3 rounded-xl border border-gray-100 bg-white p-4 transition hover:border-emerald-200 hover:shadow-md hover:shadow-emerald-900/5 sm:w-[calc(50%-0.5rem)] lg:w-[calc(25%-0.75rem)]">
+
+                                    <div class="flex items-start justify-between gap-2">
+                                        <span
+                                            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-gray-100 bg-gray-50 text-gray-500">
+                                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"
+                                                    d="{{ $icons['package'] }}" />
+                                            </svg>
+                                        </span>
+
+                                        @if ($stockLabel)
+                                            <span
+                                                class="rounded-full px-2.5 py-1 text-[10px] font-bold ring-1 ring-inset {{ $stockClass }}">
+                                                {{ $stockLabel }}
+                                            </span>
+                                        @endif
+                                    </div>
+
+                                    <div class="min-w-0">
+                                        <h4 class="truncate text-sm font-bold text-gray-800">{{ $product['name'] }}</h4>
+
+                                        @if ($product['category'])
+                                            <p class="mt-0.5 truncate text-[11px] text-gray-400">
+                                                {{ $product['category'] }}
+                                            </p>
+                                        @endif
+                                    </div>
+
+                                    @if ($product['price'] !== null)
+                                        <p class="text-sm font-bold text-[#176B50]">
+                                            Rp {{ $fmt($product['price']) }}
+                                        </p>
+                                    @endif
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
+            </div>
+        </section>
+
+
+        {{-- ============================================ --}}
+        {{-- FITUR --}}
+        {{-- ============================================ --}}
+        <section id="fitur" class="mx-auto w-full max-w-7xl scroll-mt-20 px-5 py-16 sm:px-8 lg:py-20">
+
+            <div class="mx-auto max-w-xl text-center">
+                <p class="text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-600">
+                    Fitur Sistem
+                </p>
+                <h2 class="mt-3 text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">
+                    Semua kebutuhan TEFA dalam satu tempat
+                </h2>
+            </div>
+
+            <div class="mt-12 flex flex-wrap gap-5">
+                @foreach ($features as $feature)
+                    <div
+                        class="group w-full rounded-2xl border border-gray-100 bg-white p-6 transition duration-200 hover:border-emerald-200 hover:shadow-lg hover:shadow-emerald-900/5 sm:w-[calc(50%-0.625rem)] xl:w-[calc(33.333%-0.84rem)]">
+
+                        <div class="flex items-center justify-between gap-3">
+                            <span
+                                class="flex h-11 w-11 items-center justify-center rounded-xl border border-emerald-100 bg-emerald-50 text-emerald-700 transition group-hover:bg-[#14583F] group-hover:text-white">
+                                <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
+                                        d="{{ $icons[$feature[3]] }}" />
+                                </svg>
+                            </span>
+
+                            <span class="text-sm font-bold text-gray-300">{{ $feature[0] }}</span>
+                        </div>
+
+                        <h3 class="mt-5 text-sm font-bold text-gray-900">{{ $feature[1] }}</h3>
+                        <p class="mt-2 text-xs leading-6 text-gray-500">{{ $feature[2] }}</p>
+                    </div>
+                @endforeach
+            </div>
+        </section>
+
+
+        {{-- ============================================ --}}
+        {{-- ALUR --}}
+        {{-- ============================================ --}}
+        <section id="alur" class="scroll-mt-20 border-y border-gray-100 bg-white">
+            <div class="mx-auto w-full max-w-7xl px-5 py-16 sm:px-8 lg:py-20">
+
+                <div class="mx-auto max-w-xl text-center">
+                    <p class="text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-600">
+                        Alur Kerja
+                    </p>
+                    <h2 class="mt-3 text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">
+                        Alur Pengelolaan TEFA
+                    </h2>
+                </div>
+
+                <div class="mt-12 flex flex-col gap-8 lg:flex-row lg:gap-6">
+                    @foreach ($steps as $step)
+                        <div class="relative flex flex-1 items-start gap-4 lg:flex-col lg:gap-0">
+
+                            @if (!$loop->last)
+                                <span class="absolute left-14 right-4 top-5 hidden h-px bg-gray-200 lg:block"></span>
+                            @endif
+
+                            <span
+                                class="relative z-10 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#14583F] text-sm font-bold text-white shadow-sm">
+                                {{ $step[0] }}
+                            </span>
+
+                            <div class="min-w-0 lg:mt-4">
+                                <h3 class="text-sm font-bold text-gray-900">{{ $step[1] }}</h3>
+                                <p class="mt-1.5 text-xs leading-6 text-gray-500">{{ $step[2] }}</p>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        </section>
+
+
+        {{-- ============================================ --}}
+        {{-- CTA --}}
+        {{-- ============================================ --}}
+        <section class="mx-auto w-full max-w-7xl px-5 py-16 sm:px-8 lg:py-20">
+            <div
+                class="flex flex-col items-center justify-between gap-6 rounded-2xl bg-[#14583F] px-6 py-10 text-center sm:px-10 md:flex-row md:text-left">
+
+                <div class="min-w-0">
+                    <h2 class="text-xl font-extrabold tracking-tight text-white sm:text-2xl">
+                        Siap menggunakan sistem TEFA?
+                    </h2>
+
+                    <p class="mt-2 max-w-xl text-sm leading-6 text-emerald-100/90">
+                        Masuk menggunakan akun yang telah terdaftar untuk mengakses fitur sesuai hak akses Anda.
                     </p>
                 </div>
 
                 <a href="{{ route('login') }}"
-                    class="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-7 py-4 text-sm font-extrabold text-emerald-700 shadow-lg transition hover:-translate-y-1 hover:bg-emerald-50">
+                    class="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-6 py-3 text-xs font-semibold text-[#14583F] shadow-sm transition hover:bg-emerald-50 sm:text-sm">
                     Masuk Sekarang
                     <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M13 7l5 5m0 0l-5 5m5-5H6" />
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
+                            d="{{ $icons['arrow'] }}" />
                     </svg>
                 </a>
             </div>
@@ -452,20 +796,21 @@
     </main>
 
 
+    {{-- ============================================ --}}
     {{-- FOOTER --}}
-    <footer class="mt-12 border-t border-gray-200 bg-white">
+    {{-- ============================================ --}}
+    <footer class="border-t border-gray-200 bg-white">
         <div
-            class="mx-auto flex max-w-[1440px] flex-col items-center justify-between gap-3 px-5 py-7 text-center sm:flex-row sm:px-8 lg:px-10">
+            class="mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-3 px-5 py-6 text-center sm:flex-row sm:px-8 sm:text-left">
+
             <div>
-                <h3 class="text-lg font-extrabold text-gray-900">
+                <p class="text-base font-extrabold text-gray-900">
                     TEFA<span class="text-emerald-600">.</span>
-                </h3>
-                <p class="text-xs text-gray-400">
-                    Teaching Factory Management System
                 </p>
+                <p class="text-[11px] text-gray-400">Teaching Factory Management System</p>
             </div>
 
-            <p class="text-xs text-gray-400">
+            <p class="text-[11px] text-gray-400">
                 © {{ date('Y') }} TEFA Management System. All rights reserved.
             </p>
         </div>

@@ -8,13 +8,11 @@ use Illuminate\Http\Request;
 
 class QualityControlController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
     public function index()
     {
         $qualityControls = QualityControl::with([
             'production.product',
+            'productionStudent.student',
             'checkedBy',
         ])
             ->latest()
@@ -26,12 +24,12 @@ class QualityControlController extends Controller
         );
     }
 
-    /**
-     * Show the form for creating a new resource.
-     */
     public function create()
     {
-        $productions = Production::with('product')
+        $productions = Production::with([
+            'product',
+            'productionStudents.student',
+        ])
             ->latest()
             ->get();
 
@@ -41,17 +39,30 @@ class QualityControlController extends Controller
         );
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
     public function store(Request $request)
     {
         $validated = $request->validate([
             'production_id' => ['required', 'exists:productions,id'],
+            'production_student_id' => [
+                'required',
+                'exists:production_students,id',
+            ],
             'status' => ['required', 'in:pending,passed,revision'],
             'notes' => ['nullable', 'string'],
             'checked_at' => ['nullable', 'date'],
         ]);
+
+        $productionStudent = \App\Models\ProductionStudent::findOrFail(
+            $validated['production_student_id']
+        );
+
+        if ((int) $productionStudent->production_id !== (int) $validated['production_id']) {
+            return back()
+                ->withInput()
+                ->withErrors([
+                    'production_student_id' => 'Siswa tidak sesuai dengan produksi yang dipilih.',
+                ]);
+        }
 
         $validated['checked_by'] = auth()->id();
 
@@ -62,13 +73,11 @@ class QualityControlController extends Controller
             ->with('success', 'Data Quality Control berhasil ditambahkan.');
     }
 
-    /**
-     * Display the specified resource.
-     */
     public function show(QualityControl $qualityControl)
     {
         $qualityControl->load([
             'production.product',
+            'productionStudent.student',
             'checkedBy',
         ]);
 
@@ -78,12 +87,12 @@ class QualityControlController extends Controller
         );
     }
 
-    /**
-     * Show the form for editing the specified resource.
-     */
     public function edit(QualityControl $qualityControl)
     {
-        $productions = Production::with('product')
+        $productions = Production::with([
+            'product',
+            'productionStudents.student',
+        ])
             ->latest()
             ->get();
 
@@ -93,17 +102,30 @@ class QualityControlController extends Controller
         );
     }
 
-    /**
-     * Update the specified resource in storage.
-     */
     public function update(Request $request, QualityControl $qualityControl)
     {
         $validated = $request->validate([
             'production_id' => ['required', 'exists:productions,id'],
+            'production_student_id' => [
+                'required',
+                'exists:production_students,id',
+            ],
             'status' => ['required', 'in:pending,passed,revision'],
             'notes' => ['nullable', 'string'],
             'checked_at' => ['nullable', 'date'],
         ]);
+
+        $productionStudent = \App\Models\ProductionStudent::findOrFail(
+            $validated['production_student_id']
+        );
+
+        if ((int) $productionStudent->production_id !== (int) $validated['production_id']) {
+            return back()
+                ->withInput()
+                ->withErrors([
+                    'production_student_id' => 'Siswa tidak sesuai dengan produksi yang dipilih.',
+                ]);
+        }
 
         $qualityControl->update($validated);
 
@@ -111,9 +133,7 @@ class QualityControlController extends Controller
             ->route('guru.quality-controls.show', $qualityControl)
             ->with('success', 'Data Quality Control berhasil diperbarui.');
     }
-    /**
-     * Remove the specified resource from storage.
-     */
+
     public function destroy(QualityControl $qualityControl)
     {
         $qualityControl->delete();

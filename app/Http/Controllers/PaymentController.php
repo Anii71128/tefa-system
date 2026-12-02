@@ -8,6 +8,7 @@ use App\Services\MidtransService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class PaymentController extends Controller
@@ -124,5 +125,83 @@ class PaymentController extends Controller
                 'message' => 'Gagal membuat pembayaran. Silakan coba lagi.',
             ], 502);
         }
+    }
+    public function simulateSuccess(
+        Request $request,
+        Order $order
+    ): JsonResponse {
+        // Mode simulasi hanya boleh berjalan di environment local.
+        abort_unless(app()->environment('local'), 404);
+
+        abort_unless(
+            $request->user()
+            && (int) $order->user_id === (int) $request->user()->id,
+            403,
+            'Kamu tidak memiliki akses ke pesanan ini.'
+        );
+
+        if ($order->status !== 'approved') {
+            return response()->json([
+                'message' => 'Pesanan harus disetujui guru sebelum dibayar.',
+            ], 422);
+        }
+
+        if ($order->payment_status === 'paid') {
+            return response()->json([
+                'message' => 'Pesanan ini sudah dibayar.',
+            ], 422);
+        }
+
+        $payment = DB::transaction(function () use ($order) {
+            $lockedOrder = Order::whereKey($order->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedOrder->payment_status === 'paid') {
+                return null;
+            }
+
+            $amount = (float) $lockedOrder->total_amount;
+
+            if (
+                !is_finite($amount) ||
+                $amount <= 0 ||
+                $amount !== round($amount)
+            ) {
+                abort(422, 'Total pesanan tidak valid.');
+            }
+
+            $demoOrderId = 'DEMO-' . Str::upper((string) Str::uuid());
+
+            $payment = Payment::create([
+                'order_id' => $lockedOrder->id,
+                'gateway' => 'demo',
+                'gateway_order_id' => $demoOrderId,
+                'gateway_transaction_id' => $demoOrderId,
+                'amount' => $amount,
+                'payment_method' => 'demo',
+                'status' => 'paid',
+                'paid_at' => now(),
+            ]);
+
+            $lockedOrder->update([
+                'payment_status' => 'paid',
+            ]);
+
+            return $payment;
+        });
+
+        if (!$payment) {
+            return response()->json([
+                'message' => 'Pesanan ini sudah dibayar.',
+            ], 422);
+        }
+
+        return response()->json([
+            'message' => 'Simulasi pembayaran berhasil.',
+            'payment' => $payment,
+            'payment_status' => 'paid',
+            'demo' => true,
+        ]);
     }
 }

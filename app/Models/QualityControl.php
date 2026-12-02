@@ -9,6 +9,7 @@ class QualityControl extends Model
 {
     protected $fillable = [
         'production_id',
+        'production_student_id',
         'checked_by',
         'status',
         'notes',
@@ -22,6 +23,11 @@ class QualityControl extends Model
     public function production(): BelongsTo
     {
         return $this->belongsTo(Production::class);
+    }
+
+    public function productionStudent(): BelongsTo
+    {
+        return $this->belongsTo(ProductionStudent::class);
     }
 
     public function checkedBy(): BelongsTo

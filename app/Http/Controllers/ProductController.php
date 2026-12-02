@@ -10,11 +10,30 @@ class ProductController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request)
     {
-        $products = Product::latest()->paginate(10);
+        $perPage = in_array((int) $request->per_page, [10, 25, 50]) ? (int) $request->per_page : 10;
 
-        return view('guru.products.index', compact('products'));
+        $products = Product::query()
+            ->when($request->q, fn($q, $s) => $q->where(fn($w) => $w
+                ->where('name', 'like', "%{$s}%")
+                ->orWhere('description', 'like', "%{$s}%")))
+            ->when($request->status, fn($q, $s) => $q->where('status', $s))
+            ->when($request->stok === 'habis', fn($q) => $q->where('stock', 0))
+            ->when($request->stok === 'menipis', fn($q) => $q->whereBetween('stock', [1, 10]))
+            ->latest()
+            ->paginate($perPage)
+            ->withQueryString();
+
+        $summary = Product::selectRaw("
+            count(*) as total,
+            sum(status = 'active') as active,
+            sum(status = 'inactive') as inactive,
+            sum(stock between 1 and 10) as low,
+            sum(stock = 0) as out_of_stock
+        ")->first();
+
+        return view('guru.products.index', compact('products', 'summary'));
     }
 
     /**
@@ -49,13 +68,20 @@ class ProductController extends Controller
             ->route('guru.products.index')
             ->with('success', 'Produk berhasil ditambahkan.');
     }
+
     /**
      * Display the specified resource.
      */
     public function show(Product $product)
     {
+        $product->load([
+            'category',
+            'productions.guru',
+        ]);
+
         return view('guru.products.show', compact('product'));
     }
+
     /**
      * Show the form for editing the specified resource.
      */

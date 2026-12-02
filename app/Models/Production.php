@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
-use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Production extends Model
 {
     protected $fillable = [
+        'order_item_id',
         'product_id',
         'guru_id',
         'quantity',
@@ -16,11 +17,17 @@ class Production extends Model
         'status',
         'progress',
         'notes',
+        'final_result_file',
     ];
 
     protected $casts = [
         'production_date' => 'date',
     ];
+
+    public function orderItem(): BelongsTo
+    {
+        return $this->belongsTo(OrderItem::class);
+    }
 
     public function product(): BelongsTo
     {
@@ -30,5 +37,13 @@ class Production extends Model
     public function guru(): BelongsTo
     {
         return $this->belongsTo(User::class, 'guru_id');
+    }
+
+    /**
+     * Semua penugasan siswa dalam satu produksi.
+     */
+    public function productionStudents(): HasMany
+    {
+        return $this->hasMany(ProductionStudent::class);
     }
 }

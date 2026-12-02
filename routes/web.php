@@ -14,6 +14,7 @@ use App\Http\Controllers\Admin\SettingsController;
 use App\Http\Controllers\Admin\TransactionController as AdminTransactionController;
 
 use App\Http\Controllers\EvaluationController;
+use App\Http\Controllers\GuruDashboardController;
 use App\Http\Controllers\MidtransNotificationController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\PaymentController;
@@ -27,6 +28,7 @@ use App\Http\Controllers\Siswa\DashboardController as SiswaDashboardController;
 use App\Http\Controllers\Siswa\EvaluationController as SiswaEvaluationController;
 use App\Http\Controllers\Siswa\HistoryController;
 use App\Http\Controllers\Siswa\ProgressController;
+use App\Http\Controllers\Siswa\QualityControlController as SiswaQualityControlController;
 use App\Http\Controllers\Siswa\TaskController;
 
 use App\Http\Controllers\User\OrderController as UserOrderController;
@@ -142,9 +144,9 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
 
 Route::middleware(['auth', 'role:guru'])->group(function () {
 
-    Route::get('/guru', function () {
-        return view('guru.dashboard');
-    })->name('guru.dashboard');
+    // Dashboard guru: data dikirim dari controller (bukan view langsung)
+    Route::get('/guru', [GuruDashboardController::class, 'index'])
+        ->name('guru.dashboard');
 
     Route::resource('guru/products', ProductController::class)
         ->names('guru.products');
@@ -201,7 +203,11 @@ Route::middleware(['auth', 'role:siswa'])->group(function () {
 
     Route::get('/siswa/evaluasi/{id}', [SiswaEvaluationController::class, 'show'])
         ->name('siswa.evaluations.show');
+    Route::get('/siswa/hasil-qc', [SiswaQualityControlController::class, 'index'])
+        ->name('siswa.quality-controls.index');
 
+    Route::get('/siswa/hasil-qc/{id}', [SiswaQualityControlController::class, 'show'])
+        ->name('siswa.quality-controls.show');
 });
 
 Route::middleware(['auth', 'role:user'])->group(function () {
@@ -214,6 +220,15 @@ Route::middleware(['auth', 'role:user'])->group(function () {
 
     Route::get('/user/orders/{order}', [OrderDetailController::class, 'show'])
         ->name('user.orders.show');
+    Route::get('/user/orders/{order}/progress', [
+        OrderDetailController::class,
+        'progress',
+    ])->name('user.orders.progress');
+
+    Route::post('/user/orders/{order}/approve-result', [
+        OrderDetailController::class,
+        'approveResult',
+    ])->name('user.orders.approve-result');
 
     Route::get('/user/orders', function (Request $request) {
 
@@ -236,6 +251,10 @@ Route::middleware(['auth', 'role:user'])->group(function () {
         UserProfileController::class,
         'update',
     ]);
+    Route::post('/orders/{order}/payment/demo', [
+        PaymentController::class,
+        'simulateSuccess',
+    ])->name('orders.payment.demo');
 
 });
 

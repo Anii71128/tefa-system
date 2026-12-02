@@ -16,6 +16,7 @@ class TaskController extends Controller
         $tasks = ProductionStudent::with([
             'production.product',
             'production.guru',
+            'latestQualityControl.checkedBy',
         ])
             ->where('student_id', $request->user()->id)
             ->latest()
@@ -32,6 +33,7 @@ class TaskController extends Controller
         $task = ProductionStudent::with([
             'production.product',
             'production.guru',
+            'latestQualityControl.checkedBy',
         ])
             ->where('student_id', $request->user()->id)
             ->findOrFail($id);

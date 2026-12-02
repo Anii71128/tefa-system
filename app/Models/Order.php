@@ -14,6 +14,11 @@ class Order extends Model
         'total_amount',
         'status',
         'payment_status',
+        'result_approved_at',
+    ];
+
+    protected $casts = [
+        'result_approved_at' => 'datetime',
     ];
 
     public function user(): BelongsTo
