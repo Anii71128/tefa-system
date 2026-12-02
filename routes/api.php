@@ -19,7 +19,9 @@ Route::get('/products', function () {
 });
 
 // API kategori TEFA
-Route::get('/categories', fn() => Category::all());
+Route::get('/categories', function () {
+    return Category::all();
+});
 
 // API detail produk TEFA
 Route::get('/products/{product}', function (Product $product) {

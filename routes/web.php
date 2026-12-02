@@ -1,3 +1,4 @@
+
 <?php
 
 use App\Http\Controllers\Admin\CategoryController;
@@ -43,18 +44,19 @@ Route::get('/', function () {
     return view('welcome');
 });
 
+// Dashboard berdasarkan role
 Route::get('/dashboard', function () {
     return match (auth()->user()->role) {
         'admin' => redirect()->route('admin.dashboard'),
         'guru' => redirect()->route('guru.dashboard'),
         'siswa' => redirect()->route('siswa.dashboard'),
-        'user' => redirect()->away(config('app.frontend_url')),
+        'user' => redirect()->route('user.dashboard'),
         default => abort(403),
     };
 })->middleware('auth')->name('dashboard');
 
+// Profil dan pembayaran
 Route::middleware('auth')->group(function () {
-
     Route::get('/profile', [ProfileController::class, 'edit'])
         ->name('profile.edit');
 
@@ -66,15 +68,17 @@ Route::middleware('auth')->group(function () {
 
     Route::post('/orders/{order}/payment', [PaymentController::class, 'create'])
         ->name('orders.payment.create');
-
 });
 
+// ==============================
+// ADMIN
+// ==============================
 
 Route::middleware(['auth', 'role:admin'])->group(function () {
-
     Route::get('/admin', [DashboardController::class, 'index'])
         ->name('admin.dashboard');
 
+    // Pengaturan admin
     Route::get('/admin/settings', [SettingsController::class, 'index'])
         ->name('admin.settings.index');
 
@@ -90,12 +94,14 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::put('/admin/settings/system', [SettingsController::class, 'updateSystem'])
         ->name('admin.settings.system.update');
 
+    // Produk dan kategori
     Route::resource('admin/products', AdminProductController::class)
         ->names('admin.products');
 
     Route::resource('admin/categories', CategoryController::class)
         ->names('admin.categories');
 
+    // Pesanan admin
     Route::get('admin/orders', [AdminOrderController::class, 'index'])
         ->name('admin.orders.index');
 
@@ -107,30 +113,36 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
         'updateStatus',
     ])->name('admin.orders.update-status');
 
+    // Produksi
     Route::resource('admin/productions', AdminProductionController::class)
         ->names('admin.productions');
 
     Route::resource('admin/production-students', AdminProductionStudentController::class)
         ->names('admin.production-students');
 
+    // Quality control
     Route::resource('admin/quality-controls', AdminQualityControlController::class)
         ->names('admin.quality-controls');
 
+    // Evaluasi
     Route::resource('admin/evaluations', AdminEvaluationController::class)
         ->names('admin.evaluations');
 
+    // Transaksi
     Route::get('admin/transactions', [AdminTransactionController::class, 'index'])
         ->name('admin.transactions.index');
 
     Route::get('admin/transactions/{order}', [AdminTransactionController::class, 'show'])
         ->name('admin.transactions.show');
 
+    // Pembayaran
     Route::get('admin/payments', [AdminPaymentController::class, 'index'])
         ->name('admin.payments.index');
 
     Route::get('admin/payments/{payment}', [AdminPaymentController::class, 'show'])
         ->name('admin.payments.show');
 
+    // Laporan
     Route::get('admin/reports/export/excel', [
         AdminReportController::class,
         'exportExcel',
@@ -138,13 +150,13 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
 
     Route::get('admin/reports', [AdminReportController::class, 'index'])
         ->name('admin.reports.index');
-
 });
 
+// ==============================
+// GURU
+// ==============================
 
 Route::middleware(['auth', 'role:guru'])->group(function () {
-
-    // Dashboard guru: data dikirim dari controller (bukan view langsung)
     Route::get('/guru', [GuruDashboardController::class, 'index'])
         ->name('guru.dashboard');
 
@@ -171,12 +183,13 @@ Route::middleware(['auth', 'role:guru'])->group(function () {
 
     Route::resource('guru/evaluations', EvaluationController::class)
         ->names('guru.evaluations');
-
 });
 
+// ==============================
+// SISWA
+// ==============================
 
 Route::middleware(['auth', 'role:siswa'])->group(function () {
-
     Route::get('/siswa', [SiswaDashboardController::class, 'index'])
         ->name('siswa.dashboard');
 
@@ -203,6 +216,7 @@ Route::middleware(['auth', 'role:siswa'])->group(function () {
 
     Route::get('/siswa/evaluasi/{id}', [SiswaEvaluationController::class, 'show'])
         ->name('siswa.evaluations.show');
+
     Route::get('/siswa/hasil-qc', [SiswaQualityControlController::class, 'index'])
         ->name('siswa.quality-controls.index');
 
@@ -210,28 +224,37 @@ Route::middleware(['auth', 'role:siswa'])->group(function () {
         ->name('siswa.quality-controls.show');
 });
 
-Route::middleware(['auth', 'role:user'])->group(function () {
+// ==============================
+// USER / PELANGGAN
+// ==============================
 
+Route::middleware(['auth', 'role:user'])->group(function () {
+    // Katalog produk
     Route::get('/user/products', [UserOrderController::class, 'index'])
         ->name('user.orders.index');
 
+    // Membuat pesanan
     Route::post('/user/orders', [UserOrderController::class, 'store'])
         ->name('user.orders.store');
 
+    // Detail pesanan
     Route::get('/user/orders/{order}', [OrderDetailController::class, 'show'])
         ->name('user.orders.show');
+
+    // Progres produksi pesanan
     Route::get('/user/orders/{order}/progress', [
         OrderDetailController::class,
         'progress',
     ])->name('user.orders.progress');
 
+    // Persetujuan hasil akhir produksi
     Route::post('/user/orders/{order}/approve-result', [
         OrderDetailController::class,
         'approveResult',
     ])->name('user.orders.approve-result');
 
+    // Daftar pesanan pelanggan untuk frontend
     Route::get('/user/orders', function (Request $request) {
-
         $orders = Order::query()
             ->where('user_id', $request->user()->id)
             ->with([
@@ -244,23 +267,25 @@ Route::middleware(['auth', 'role:user'])->group(function () {
         return response()->json([
             'orders' => $orders,
         ]);
-
     })->name('user.orders.list');
 
+    // Update profil pelanggan
     Route::post('/user/profile', [
         UserProfileController::class,
         'update',
     ]);
+
+    // Simulasi pembayaran untuk demo
     Route::post('/orders/{order}/payment/demo', [
         PaymentController::class,
         'simulateSuccess',
     ])->name('orders.payment.demo');
-
 });
 
+// Auth Laravel
 require __DIR__ . '/auth.php';
 
-
+// Notifikasi Midtrans
 Route::post('/midtrans/notification', [
     MidtransNotificationController::class,
     'handle',
