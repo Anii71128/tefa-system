@@ -31,7 +31,7 @@
 
             {{-- TOMBOL KANAN --}}
             <div class="flex shrink-0 items-center">
-                <a href="{{ route('siswa.tasks.index') }}"
+                <a href="{{ route('siswa.history.download') }}"
                     class="inline-flex items-center justify-center gap-2 rounded-xl bg-[#14583F] px-5 py-3 text-xs font-semibold text-white shadow-sm transition duration-200 hover:bg-[#104A34] hover:shadow-md">
 
                     <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

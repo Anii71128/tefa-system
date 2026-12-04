@@ -129,6 +129,9 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
         ->names('admin.evaluations');
 
     // Transaksi
+    Route::get('admin/transactions/export', [AdminTransactionController::class, 'export'])
+        ->name('admin.transactions.export');
+
     Route::get('admin/transactions', [AdminTransactionController::class, 'index'])
         ->name('admin.transactions.index');
 
@@ -147,6 +150,11 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
         AdminReportController::class,
         'exportExcel',
     ])->name('admin.reports.export.excel');
+
+    Route::get('admin/reports/export/document', [
+        AdminReportController::class,
+        'downloadDocument',
+    ])->name('admin.reports.export.document');
 
     Route::get('admin/reports', [AdminReportController::class, 'index'])
         ->name('admin.reports.index');
@@ -208,11 +216,20 @@ Route::middleware(['auth', 'role:siswa'])->group(function () {
     Route::put('/siswa/progres/{id}', [ProgressController::class, 'update'])
         ->name('siswa.progress.update');
 
+    Route::get('/siswa/riwayat/unduh', [HistoryController::class, 'download'])
+        ->name('siswa.history.download');
+
     Route::get('/siswa/riwayat', [HistoryController::class, 'index'])
         ->name('siswa.history.index');
 
     Route::get('/siswa/evaluasi', [SiswaEvaluationController::class, 'index'])
         ->name('siswa.evaluations.index');
+
+    Route::get('/siswa/evaluasi/rapor/unduh', [SiswaEvaluationController::class, 'downloadReport'])
+        ->name('siswa.evaluations.download');
+
+    Route::post('/siswa/evaluasi/konsultasi', [SiswaEvaluationController::class, 'requestConsultation'])
+        ->name('siswa.evaluations.consultation');
 
     Route::get('/siswa/evaluasi/{id}', [SiswaEvaluationController::class, 'show'])
         ->name('siswa.evaluations.show');

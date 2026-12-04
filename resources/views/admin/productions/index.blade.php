@@ -281,7 +281,7 @@
 
             @if(Route::has('admin.reports.index'))
 
-                <a href="{{ route('admin.reports.index') }}"
+                <a href="{{ route('admin.reports.index') }}#laporan-produksi"
                    class="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 shadow-sm hover:bg-gray-50">
 
                     <svg xmlns="http://www.w3.org/2000/svg"

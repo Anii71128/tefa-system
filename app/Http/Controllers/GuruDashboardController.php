@@ -7,6 +7,7 @@ use App\Models\Production;
 use App\Models\ProductionStudent;
 use App\Models\QualityControl;
 use Carbon\Carbon;
+use Illuminate\Http\Request;
 
 /**
  * Dashboard Guru - data diambil dari database TEFA.
@@ -24,20 +25,48 @@ use Carbon\Carbon;
  */
 class GuruDashboardController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
+        $validated = $request->validate([
+            'date_from' => ['nullable', 'date'],
+            'date_to' => ['nullable', 'date', 'after_or_equal:date_from'],
+            'show_all' => ['nullable', 'boolean'],
+        ]);
+
+        $dateFrom = $validated['date_from'] ?? null;
+        $dateTo = $validated['date_to'] ?? null;
+        $showAll = $request->boolean('show_all');
         $now = Carbon::now();
+
+        $applyDateFilter = function ($query, string $column = 'updated_at') use ($dateFrom, $dateTo) {
+            return $query
+                ->when($dateFrom, fn ($q) => $q->whereDate($column, '>=', $dateFrom))
+                ->when($dateTo, fn ($q) => $q->whereDate($column, '<=', $dateTo));
+        };
 
         // --------------------------------------------------------
         // 1. KARTU RINGKASAN
         // --------------------------------------------------------
-        $ordersPending = Order::where('status', 'pending')->count();
-        $productionRunning = Production::where('status', 'in_progress')->count();
-        $qcPending = QualityControl::where('status', 'pending')->count();
+        $ordersPending = Order::where('status', 'pending')
+            ->when($dateFrom, fn ($q) => $q->whereDate('created_at', '>=', $dateFrom))
+            ->when($dateTo, fn ($q) => $q->whereDate('created_at', '<=', $dateTo))
+            ->count();
+        $productionRunning = Production::where('status', 'in_progress')
+            ->when($dateFrom, fn ($q) => $q->whereDate('production_date', '>=', $dateFrom))
+            ->when($dateTo, fn ($q) => $q->whereDate('production_date', '<=', $dateTo))
+            ->count();
+        $qcPending = QualityControl::where('status', 'pending')
+            ->when($dateFrom, fn ($q) => $q->whereDate('created_at', '>=', $dateFrom))
+            ->when($dateTo, fn ($q) => $q->whereDate('created_at', '<=', $dateTo))
+            ->count();
 
-        $activeStudents = ProductionStudent::whereDate('updated_at', today())
-            ->distinct()
-            ->count('student_id');
+        $activeStudentsQuery = ProductionStudent::query();
+        if (!$dateFrom && !$dateTo) {
+            $activeStudentsQuery->whereDate('updated_at', today());
+        } else {
+            $applyDateFilter($activeStudentsQuery);
+        }
+        $activeStudents = $activeStudentsQuery->distinct()->count('student_id');
 
         $stats = [
             ['Pesanan Perlu Verifikasi', $ordersPending, 'Pesanan menunggu verifikasi', 'clipboard', 'green'],
@@ -51,6 +80,8 @@ class GuruDashboardController extends Controller
         // --------------------------------------------------------
         $orders = Order::with(['user', 'orderItems.product'])
             ->where('status', 'pending')
+            ->when($dateFrom, fn ($q) => $q->whereDate('created_at', '>=', $dateFrom))
+            ->when($dateTo, fn ($q) => $q->whereDate('created_at', '<=', $dateTo))
             ->latest()
             ->take(5)
             ->get()
@@ -92,6 +123,8 @@ class GuruDashboardController extends Controller
         // --------------------------------------------------------
         $qcItems = QualityControl::with('production.product')
             ->where('status', 'pending')
+            ->when($dateFrom, fn ($q) => $q->whereDate('created_at', '>=', $dateFrom))
+            ->when($dateTo, fn ($q) => $q->whereDate('created_at', '<=', $dateTo))
             ->latest()
             ->take(5)
             ->get()
@@ -108,6 +141,8 @@ class GuruDashboardController extends Controller
         // --------------------------------------------------------
         $productions = Production::with('product')
             ->where('status', 'in_progress')
+            ->when($dateFrom, fn ($q) => $q->whereDate('production_date', '>=', $dateFrom))
+            ->when($dateTo, fn ($q) => $q->whereDate('production_date', '<=', $dateTo))
             ->latest()
             ->take(5)
             ->get()
@@ -125,12 +160,22 @@ class GuruDashboardController extends Controller
         // --------------------------------------------------------
         // 5. AKTIVITAS SISWA (dari production_students, hari ini)
         // --------------------------------------------------------
-        $logTotal = ProductionStudent::whereDate('updated_at', today())->count();
+        $activityQuery = ProductionStudent::query();
+        $activitiesQuery = ProductionStudent::with(['student', 'production.product']);
 
-        $activities = ProductionStudent::with(['student', 'production.product'])
-            ->whereDate('updated_at', today())
+        if (!$dateFrom && !$dateTo) {
+            $activityQuery->whereDate('updated_at', today());
+            $activitiesQuery->whereDate('updated_at', today());
+        } else {
+            $applyDateFilter($activityQuery);
+            $applyDateFilter($activitiesQuery);
+        }
+
+        $logTotal = (clone $activityQuery)->count();
+
+        $activities = $activitiesQuery
             ->latest('updated_at')
-            ->take(4)
+            ->when(!$showAll, fn ($q) => $q->take(4))
             ->get()
             ->map(function ($row) {
                 [$text, $tone] = match ($row->status) {
@@ -156,7 +201,9 @@ class GuruDashboardController extends Controller
         // --------------------------------------------------------
         // 6. STATISTIK PRODUKSI (dibuat bulan ini)
         // --------------------------------------------------------
-        $statusCounts = Production::whereBetween('created_at', [$now->copy()->startOfMonth(), $now->copy()->endOfMonth()])
+        $statusCounts = Production::query()
+            ->when($dateFrom, fn ($q) => $q->whereDate('production_date', '>=', $dateFrom), fn ($q) => $q->whereBetween('created_at', [$now->copy()->startOfMonth(), $now->copy()->endOfMonth()]))
+            ->when($dateTo, fn ($q) => $q->whereDate('production_date', '<=', $dateTo))
             ->selectRaw('status, COUNT(*) as total')
             ->groupBy('status')
             ->pluck('total', 'status');
@@ -208,7 +255,10 @@ class GuruDashboardController extends Controller
             'logTotal',
             'projectStats',
             'weekly',
-            'weeklyGrowth'
+            'weeklyGrowth',
+            'dateFrom',
+            'dateTo',
+            'showAll'
         ));
     }
 

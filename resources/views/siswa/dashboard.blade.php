@@ -246,7 +246,7 @@
                                         </p>
 
                                         <p class="mt-1 text-xs text-gray-500">
-                                            Deadline: {{ $task->deadline->format('d M Y') }}
+                                            Deadline: {{ $task->deadline?->format('d M Y') ?? 'Belum ditentukan' }}
                                         </p>
                                     </div>
                                 @endforeach
@@ -311,7 +311,7 @@
                             </thead>
 
                             <tbody class="divide-y divide-gray-100">
-                                @forelse ($upcomingTasks as $task)
+                                @forelse ($tasks as $task)
                                     @php
                                         $taskFilter = match ($task->status) {
                                             'assigned' => 'Aktif',
@@ -367,7 +367,7 @@
 
                                         <td class="px-4 py-5">
                                             <span class="whitespace-nowrap text-xs text-gray-500">
-                                                {{ $task->deadline->format('d M Y') }}
+                                                {{ $task->deadline?->format('d M Y') ?? 'Belum ditentukan' }}
                                             </span>
                                         </td>
 
@@ -461,7 +461,7 @@
                                     </p>
 
                                     <p class="mt-2 text-[10px] font-medium text-gray-400">
-                                        Deadline: {{ $task->deadline->format('d M Y') }}
+                                        Deadline: {{ $task->deadline?->format('d M Y') ?? 'Belum ditentukan' }}
                                     </p>
                                 </div>
                             </div>

@@ -52,8 +52,7 @@
         </div>
 
         <div class="flex flex-wrap gap-2">
-            <button type="button"
-                onclick="window.print()"
+            <a href="{{ route('admin.transactions.export', request()->only('search', 'status', 'payment_status')) }}"
                 class="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50">
                 <svg class="h-4 w-4" fill="none" stroke="currentColor"
                     viewBox="0 0 24 24">
@@ -61,9 +60,9 @@
                         d="M12 3v12m0 0l4-4m-4 4l-4-4M5 19h14"/>
                 </svg>
                 Export Data
-            </button>
+            </a>
 
-            <a href="{{ route('admin.orders.index') }}"
+            {{-- <a href="{{ route('admin.transactions.index') }}"
                 class="inline-flex items-center gap-2 rounded-lg bg-[#25764C] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1D5E3C]">
                 <svg class="h-4 w-4" fill="none" stroke="currentColor"
                     viewBox="0 0 24 24">
@@ -71,7 +70,7 @@
                         d="M12 5v14m7-7H5"/>
                 </svg>
                 Tambah Transaksi
-            </a>
+            </a> --}}
         </div>
     </div>
 

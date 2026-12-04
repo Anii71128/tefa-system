@@ -391,4 +391,46 @@ class ReportController extends Controller
             $filename
         );
     }
+
+    public function downloadDocument(Request $request)
+    {
+        $validated = $request->validate([
+            'date_from' => ['nullable', 'date'],
+            'date_to' => ['nullable', 'date', 'after_or_equal:date_from'],
+        ]);
+
+        $dateFrom = $validated['date_from'] ?? null;
+        $dateTo = $validated['date_to'] ?? null;
+
+        $orders = Order::query()
+            ->when($dateFrom, fn ($query) => $query->whereDate('created_at', '>=', $dateFrom))
+            ->when($dateTo, fn ($query) => $query->whereDate('created_at', '<=', $dateTo));
+        $productions = Production::query()
+            ->when($dateFrom, fn ($query) => $query->whereDate('production_date', '>=', $dateFrom))
+            ->when($dateTo, fn ($query) => $query->whereDate('production_date', '<=', $dateTo));
+        $qualityControls = QualityControl::query()
+            ->when($dateFrom, fn ($query) => $query->whereDate('checked_at', '>=', $dateFrom))
+            ->when($dateTo, fn ($query) => $query->whereDate('checked_at', '<=', $dateTo));
+
+        $report = [
+            'dateFrom' => $dateFrom,
+            'dateTo' => $dateTo,
+            'generatedAt' => now(),
+            'totalOrders' => (clone $orders)->count(),
+            'paidOrders' => (clone $orders)->where('payment_status', 'paid')->count(),
+            'revenue' => (clone $orders)->where('payment_status', 'paid')->sum('total_amount'),
+            'totalProductions' => (clone $productions)->count(),
+            'productionQuantity' => (clone $productions)->sum('quantity'),
+            'qcPassed' => (clone $qualityControls)->where('status', 'passed')->count(),
+            'qcRevision' => (clone $qualityControls)->where('status', 'revision')->count(),
+            'qcPending' => (clone $qualityControls)->where('status', 'pending')->count(),
+        ];
+
+        return response()->streamDownload(function () use ($report) {
+            echo view('admin.reports.document', $report)->render();
+        }, 'dokumen-resmi-laporan-tefa-' . now()->format('Ymd-His') . '.doc', [
+            'Content-Type' => 'application/msword; charset=UTF-8',
+        ]);
+    }
+
 }

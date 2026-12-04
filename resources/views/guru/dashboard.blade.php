@@ -36,16 +36,22 @@
                     Sinkronisasi Realtime
                 </span>
 
-                <button type="button"
-                    class="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-xs font-semibold text-gray-800 shadow-sm transition hover:bg-gray-50">
-
-                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
-                            d="M4 7h9m4 0h3M4 12h3m4 0h9M4 17h11m4 0h1M15 5v4m-8 1v4m8 1v4" />
-                    </svg>
-
-                    Filter Tanggal
-                </button>
+                <form method="GET" action="{{ route('guru.dashboard') }}"
+                    class="flex flex-wrap items-center gap-2 rounded-lg border border-gray-200 bg-white p-2 shadow-sm">
+                    <label class="sr-only" for="guru-date-from">Dari tanggal</label>
+                    <input id="guru-date-from" type="date" name="date_from" value="{{ $dateFrom ?? '' }}"
+                        class="rounded-md border-gray-200 px-2 py-1.5 text-xs">
+                    <span class="text-xs text-gray-400">s.d.</span>
+                    <label class="sr-only" for="guru-date-to">Sampai tanggal</label>
+                    <input id="guru-date-to" type="date" name="date_to" value="{{ $dateTo ?? '' }}"
+                        class="rounded-md border-gray-200 px-2 py-1.5 text-xs">
+                    <button type="submit"
+                        class="rounded-md bg-[#0F4D36] px-3 py-2 text-xs font-semibold text-white hover:bg-[#2F6B42]">
+                        Terapkan
+                    </button>
+                    <a href="{{ route('guru.dashboard') }}"
+                        class="rounded-md px-2 py-2 text-xs font-semibold text-gray-500 hover:text-gray-800">Reset</a>
+                </form>
             </div>
         </div>
     </x-slot>
@@ -443,8 +449,9 @@
                             Menampilkan {{ $logShown }} dari {{ $logTotal }} log hari ini
                         </p>
 
-                        <a href="#" class="text-[11px] font-bold text-[#0F4D36] transition hover:text-[#2F6B42]">
-                            Semua Log Aktivitas
+                        <a href="{{ route('guru.dashboard', array_filter(['show_all' => 1, 'date_from' => $dateFrom, 'date_to' => $dateTo])) }}"
+                            class="text-[11px] font-bold text-[#0F4D36] transition hover:text-[#2F6B42]">
+                            {{ $showAll ? 'Tampilkan Ringkas' : 'Semua Log Aktivitas' }}
                         </a>
                     </div>
                 </section>

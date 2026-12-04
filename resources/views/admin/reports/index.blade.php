@@ -513,18 +513,18 @@
                 </div>
 
                 <p class="mt-3 text-xs leading-relaxed text-gray-500">
-                    Gunakan cetak laporan untuk menyimpan laporan dalam format PDF melalui printer browser.
+                    Unduh ringkasan laporan dalam dokumen yang dapat dibuka dan diedit menggunakan Microsoft Word.
                 </p>
 
-                <button type="button" onclick="window.print()"
+                <a href="{{ route('admin.reports.export.document', request()->only('date_from', 'date_to')) }}"
                     class="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#25764C] px-4 py-3 text-sm font-semibold text-white hover:bg-[#1e603d]">
                     <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2"
                         viewBox="0 0 24 24">
                         <path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5h-2"/>
                         <path d="M6 14h12v8H6z"/>
                     </svg>
-                    Cetak / Simpan PDF
-                </button>
+                    Unduh Dokumen Resmi (.doc)
+                </a>
             </div>
 
             {{-- EXPORT --}}
@@ -699,7 +699,7 @@
     </div>
 
     {{-- LAPORAN PRODUKSI --}}
-    <div class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+    <div id="laporan-produksi" class="scroll-mt-6 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
         <div class="border-b border-gray-100 px-5 py-4">
             <h2 class="text-lg font-bold text-gray-800">Rincian Produksi</h2>
             <p class="mt-1 text-sm text-gray-500">

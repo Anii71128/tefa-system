@@ -30,20 +30,21 @@
             {{-- AKSI KANAN --}}
             <div class="flex flex-wrap items-center gap-3">
 
-                {{-- Semester (statis, sesuaikan jika nanti dibuat dinamis) --}}
-                <div class="relative">
-                    <select
+                <form method="GET" action="{{ route('siswa.evaluations.index') }}" class="relative">
+                    <label class="sr-only" for="semester">Pilih semester</label>
+                    <select id="semester" name="semester" onchange="this.form.submit()"
                         class="appearance-none rounded-xl border border-gray-200 bg-white py-2.5 pl-4 pr-10 text-xs font-medium text-gray-700 shadow-sm focus:border-emerald-600 focus:ring-emerald-600">
-                        <option>Semester Ganjil 2026/2027</option>
+                        @foreach ($semesterOptions as $key => $semester)
+                            <option value="{{ $key }}" @selected($selectedSemester === $key)>{{ $semester['label'] }}</option>
+                        @endforeach
                     </select>
-
                     <svg class="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-500"
                         fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m6 9 6 6 6-6" />
                     </svg>
-                </div>
+                </form>
 
-                <a href="#"
+                <a href="{{ route('siswa.evaluations.download', ['semester' => $selectedSemester]) }}"
                     class="inline-flex items-center justify-center gap-2 rounded-xl border border-[#14583F] bg-white px-4 py-2.5 text-xs font-semibold text-[#14583F] shadow-sm transition hover:bg-emerald-50">
 
                     <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -56,6 +57,12 @@
             </div>
         </div>
     </x-slot>
+
+    @if (session('success'))
+        <div class="mx-5 mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 sm:mx-7 lg:mx-9">
+            {{ session('success') }}
+        </div>
+    @endif
 
     @php
         // ------------------------------------------------------------
@@ -649,16 +656,23 @@
                                 @endif
                             </div>
 
-                            <a href="#"
-                                class="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-indigo-100 bg-indigo-50 px-4 py-3 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100">
+                            {{-- <form method="POST" action="{{ route('siswa.evaluations.consultation') }}" class="mt-6 space-y-2">
+                                @csrf
+                                <label for="consultation-message" class="block text-xs font-semibold text-gray-700">Pesan konsultasi (opsional)</label>
+                                <textarea id="consultation-message" name="message" rows="2" maxlength="2000"
+                                    placeholder="Tuliskan hal yang ingin dikonsultasikan..."
+                                    class="w-full rounded-xl border border-indigo-100 bg-white px-3 py-2 text-xs focus:border-indigo-300 focus:ring-indigo-200"></textarea>
+                                <button type="submit"
+                                    class="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-indigo-100 bg-indigo-50 px-4 py-3 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100">
 
                                 <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
                                         d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z" />
                                 </svg>
 
-                                Ajukan Sesi Konsultasi Evaluasi
-                            </a>
+                                    Ajukan Sesi Konsultasi Evaluasi
+                                </button>
+                            </form> --}}
                         </section>
 
                     </aside>

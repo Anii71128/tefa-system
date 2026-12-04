@@ -60,15 +60,31 @@
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
-                    <div class="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
-                            class="size-4 text-gray-500">
-                            <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3" />
-                            <path d="M2 14h4M10 8h4M18 16h4" />
-                        </svg>
-                        <span class="text-xs font-semibold text-gray-700">Parameter Nilai</span>
-                    </div>
+                    <details class="relative">
+                        <summary class="flex cursor-pointer list-none items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-xs font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="size-4 text-gray-500">
+                                <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3" />
+                                <path d="M2 14h4M10 8h4M18 16h4" />
+                            </svg>
+                            Parameter Nilai
+                        </summary>
+                        <div class="absolute right-0 z-30 mt-2 w-72 rounded-xl border border-gray-200 bg-white p-4 text-xs shadow-xl">
+                            <h3 class="font-bold text-gray-900">Parameter Keputusan QC</h3>
+                            <p class="mt-2 leading-5 text-gray-600">Penilaian QC menggunakan dua hasil keputusan:</p>
+                            <div class="mt-3 space-y-2">
+                                <div class="rounded-lg bg-emerald-50 p-3">
+                                    <p class="font-bold text-emerald-800">Lulus</p>
+                                    <p class="mt-1 leading-5 text-emerald-700">Hasil produksi memenuhi standar pemeriksaan dan dapat dilanjutkan.</p>
+                                </div>
+                                <div class="rounded-lg bg-amber-50 p-3">
+                                    <p class="font-bold text-amber-800">Revisi</p>
+                                    <p class="mt-1 leading-5 text-amber-700">Hasil produksi perlu diperbaiki sebelum dinyatakan memenuhi standar.</p>
+                                </div>
+                            </div>
+                            <p class="mt-3 text-[11px] text-gray-500">Status Pending berarti pemeriksaan belum diputuskan.</p>
+                        </div>
+                    </details>
 
                     <a href="{{ route('guru.quality-controls.create') }}"
                         class="inline-flex items-center justify-center gap-2 rounded-xl bg-[#25764C] px-5 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#1e633f]">
